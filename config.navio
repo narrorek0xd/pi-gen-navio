@@ -1,0 +1,35 @@
+# Example pi-gen configuration for the Emlid Navio2 image.
+#
+#   cp config.navio config      # then edit FIRST_USER_PASS etc.
+#   touch stage2/SKIP_IMAGES    # export only the Navio2 image, not the plain Lite one
+#   ./build-docker.sh           # or: sudo ./build.sh
+#
+# Produces deploy/image_<date>-navio2-trixie-arm64-emlid.zip
+# (Raspberry Pi OS Lite trixie 64-bit + the Navio2 layer from stage3_emlid).
+
+IMG_NAME="navio2-trixie-arm64"
+PI_GEN_RELEASE="Emlid Navio2"
+
+# stage0-2 = Raspberry Pi OS Lite, stage3_emlid = Navio2 layer
+STAGE_LIST="stage0 stage1 stage2 stage3_emlid"
+
+TARGET_HOSTNAME="navio"
+LOCALE_DEFAULT="en_US.UTF-8"
+KEYBOARD_KEYMAP="us"
+KEYBOARD_LAYOUT="English (US)"
+TIMEZONE_DEFAULT="Etc/UTC"
+
+FIRST_USER_NAME="pi"
+# Required when DISABLE_FIRST_BOOT_USER_RENAME=1. CHANGE IT before building.
+FIRST_USER_PASS="raspberry"
+DISABLE_FIRST_BOOT_USER_RENAME=1
+ENABLE_SSH=1
+
+# Wi-Fi is managed by NetworkManager: configure it with Raspberry Pi Imager,
+# cloud-init (/boot/firmware/network-config) or `nmtui` on the device.
+WPA_COUNTRY="GB"
+
+# --- Navio2 options (defaults shown, see README.md "Emlid Navio2") ---
+# NAVIO_RT_KERNEL=1                        # boot the PREEMPT_RT kernel (kernel8_rt.img)
+# ARDUPILOT_REF="Copter-4.7.3"             # ArduPilot git tag/branch to build
+# ARDUPILOT_VEHICLES="copter plane rover"  # waf targets; set to "" to skip ArduPilot

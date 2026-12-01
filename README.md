@@ -9,6 +9,44 @@ Raspberry Pi OS 64 bit images are based primarily on Debian.
 **Note**: 32 bit images should be built from the `master` branch.
 64 bit images should be built from the `arm64` branch.
 
+## Emlid Navio2
+
+This branch adds `stage3_emlid`, which turns Raspberry Pi OS Lite (Debian 13
+trixie, arm64) into an image for the Emlid Navio2 autopilot HAT.
+
+```bash
+cp config.navio config        # set FIRST_USER_PASS
+touch stage2/SKIP_IMAGES      # export only the Navio2 image
+./build-docker.sh
+```
+
+What `stage3_emlid` does:
+
+ * `02-kernel`: installs the PREEMPT_RT kernel (`NAVIO_RT_KERNEL=1`, boots
+   `kernel8_rt.img`), compiles the `rcio`, `navio-rgb` and `spi0-4cs` overlays
+   into `/boot/firmware/overlays`, appends the Navio2 section to `config.txt`
+   (SPI0 with 4 CS, SPI1 for RCIO, I2C1, `disable-bt`) and removes the serial
+   console from `cmdline.txt` so `ttyAMA0` is free for telemetry.
+ * `03-rcio`: builds the RCIO co-processor driver (`emlid/rcio-dkms`, pinned by
+   `RCIO_DKMS_REF`) with DKMS for every installed kernel, with
+   `files/0001-Port-to-Linux-6.x.patch` applied.
+ * `04-ardupilot`: builds ArduPilot `ARDUPILOT_REF` for `--board=navio2` natively in
+   the rootfs, installs `/usr/bin/arducopter` etc. and disabled
+   `<vehicle>.service` units configured by `/etc/default/<vehicle>`
+   (`sudo systemctl enable --now arducopter`). `ARDUPILOT_VEHICLES=""` skips it.
+   On an x86_64 build host this step runs under qemu and takes hours.
+ * `05-python`: `navio2` and MAVProxy in `/opt/navio2/venv` (added to `PATH`).
+
+Supported boards: Raspberry Pi 3B/3B+/4B and Zero 2 W (the overlays were checked
+against their device trees). Raspberry Pi 5 is not supported by Navio2.
+
+Not carried over from the old buster/armhf image: the Emlid apt repository
+(armhf/buster only), `emlidtool` (does not install on Python 3.13), Python 2,
+`dronekit` (broken on Python >= 3.10), `wiringpi`/`pigpio` (use `gpiod`/`lgpio`),
+`8812au-dkms` (the kernel's `rtw88_8812au` driver covers it), ROS Noetic (EOL,
+no trixie packages) and the `/boot/wpa_supplicant.conf` + `ifupdown` networking
+(trixie uses NetworkManager).
+
 ## Dependencies
 
 pi-gen runs on Debian-based operating systems released after 2017, and we

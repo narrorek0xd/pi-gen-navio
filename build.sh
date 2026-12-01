@@ -248,6 +248,14 @@ export QUILT_REFRESH_ARGS="-p ab"
 
 export ENABLE_CLOUD_INIT=${ENABLE_CLOUD_INIT:-1}
 
+# Emlid Navio2 (stage3_emlid)
+export NAVIO_RT_KERNEL="${NAVIO_RT_KERNEL:-1}"
+export RCIO_DKMS_REPO="${RCIO_DKMS_REPO:-https://github.com/emlid/rcio-dkms.git}"
+export RCIO_DKMS_REF="${RCIO_DKMS_REF:-f8e6cb41ee38186e80bd81d77c892e0522900ac4}"
+export ARDUPILOT_REPO="${ARDUPILOT_REPO:-https://github.com/ArduPilot/ardupilot.git}"
+export ARDUPILOT_REF="${ARDUPILOT_REF:-Copter-4.7.3}"
+export ARDUPILOT_VEHICLES="${ARDUPILOT_VEHICLES-copter plane rover}"
+
 # shellcheck source=scripts/common
 source "${SCRIPT_DIR}/common"
 # shellcheck source=scripts/dependencies_check

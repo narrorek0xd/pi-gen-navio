@@ -1,0 +1,19 @@
+
+# --- Emlid Navio2 ---
+[all]
+# Route the PL011 UART (ttyAMA0, GPIO14/15) to the header for telemetry.
+# This disables the on-board Bluetooth.
+dtoverlay=disable-bt
+
+# SPI0 with four chip selects: CE0 u-blox GPS, CE1 MPU9250, CE2/CE3 LSM9DS1
+dtparam=spi=on
+dtoverlay=spi0-4cs
+# SPI1 for the RCIO co-processor (PWM out, RC in, ADC); CS on GPIO16, no spidev
+dtoverlay=spi1-1cs,cs0_pin=16,cs0_spidev=disabled
+dtoverlay=rcio
+# RGB LED on GPIO 4/27/6
+dtoverlay=navio-rgb
+
+# I2C1: MS5611 barometer
+dtparam=i2c_arm=on
+dtparam=i2c_arm_baudrate=1000000

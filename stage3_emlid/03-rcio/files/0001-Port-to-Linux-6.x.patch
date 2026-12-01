@@ -1,0 +1,286 @@
+Subject: [PATCH] Port rcio driver to Linux 6.x (tested on 6.18 rpi-v8/rpi-2712)
+
+- pwm: replace the removed legacy .config/.enable/.disable ops with .apply,
+  allocate the chip with pwmchip_alloc() and drop pwm_ops.owner
+- pwm: pwmchip_remove() returns void
+- gpio: gpiochip_add() -> gpiochip_add_data(), set .parent,
+  gpio_chip.set returns int since 6.17
+- spi: spi_driver.remove returns void since 5.18
+- spi: add an OF match table so the module autoloads from the "rcio" DT node
+- core: do not export the file-local rcio_state symbol (modpost error)
+
+diff -ruN rcio-dkms/src/rcio_core.c rcio-port/src/rcio_core.c
+--- rcio-dkms/src/rcio_core.c	2026-12-01 09:19:31.187527430 +0000
++++ rcio-port/src/rcio_core.c	2026-12-01 09:23:06.450301873 +0000
+@@ -200,7 +200,6 @@
+     return ret;
+ }
+ 
+-EXPORT_SYMBOL_GPL(rcio_state);
+ EXPORT_SYMBOL_GPL(rcio_probe);
+ EXPORT_SYMBOL_GPL(rcio_remove);
+ 
+diff -ruN rcio-dkms/src/rcio_gpio.c rcio-port/src/rcio_gpio.c
+--- rcio-dkms/src/rcio_gpio.c	2026-12-01 09:19:31.187705598 +0000
++++ rcio-port/src/rcio_gpio.c	2026-12-01 09:22:39.849256241 +0000
+@@ -3,6 +3,7 @@
+ #include <linux/device.h>
+ #include <linux/gpio/driver.h>
+ #include <linux/delay.h>
++#include <linux/version.h>
+ #include "rcio.h"
+ #include "protocol.h"
+ #include "rcio_pwm.h"
+@@ -246,7 +247,11 @@
+     pwmignore_do_unignore_pin(offset);
+ }
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,17,0)
++static int gpio_chip_set(struct gpio_chip *chip, unsigned int offset, int value) {
++#else
+ static void gpio_chip_set(struct gpio_chip *chip, unsigned offset, int value) {
++#endif
+     rcio_gpio_debug(gpio.rcio->adapter->dev, "Setting pin [%d] to value %d\n", offset, value);
+     offset += GPIO_PIN_OFFSET;
+     PX4IO_GPIO_SET_PIN_GPIO_ENABLE(gpio.pin_states[offset]);
+@@ -256,6 +261,9 @@
+         PX4IO_GPIO_SET_PIN_STATE_HIGH(gpio.pin_states[offset]);
+     }
+     update_enqueue;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,17,0)
++    return 0;
++#endif
+ }
+ 
+ 
+@@ -339,7 +347,8 @@
+         rcio_gpio_warn(state->adapter->dev, "registered gpio module\n");
+     }
+ 
+-    ret = gpiochip_add(&gpiochip);
++    gpiochip.parent = state->adapter->dev;
++    ret = gpiochip_add_data(&gpiochip, NULL);
+ 
+     if (ret < 0) {
+         rcio_gpio_err(state->adapter->dev, "error while adding gpiochip\n");
+diff -ruN rcio-dkms/src/rcio_pwm.c rcio-port/src/rcio_pwm.c
+--- rcio-dkms/src/rcio_pwm.c	2026-12-01 09:19:31.187905933 +0000
++++ rcio-port/src/rcio_pwm.c	2026-12-01 09:22:20.314281707 +0000
+@@ -51,31 +51,23 @@
+ static int rcio_pwm_config(struct pwm_chip *chip, struct pwm_device *pwm, int duty_ns, int period_ns);
+ static int rcio_pwm_request(struct pwm_chip *chip, struct pwm_device *pwm);
+ static void rcio_pwm_free(struct pwm_chip *chip, struct pwm_device *pwm);
++static int rcio_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm,
++                          const struct pwm_state *state);
+ 
+ static int rcio_pwm_create_sysfs_handle(struct rcio_state *state);
+ 
+ 
+ struct rcio_pwm {
+-    struct pwm_chip chip;
+-    const struct pwm_ops *ops;
++    struct pwm_chip *chip;
+     struct rcio_state *state;
+-
+ };
+ 
+ static const struct pwm_ops rcio_pwm_ops = {
+-    .enable = rcio_pwm_enable,
+-    .disable = rcio_pwm_disable,
+-    .config = rcio_pwm_config,
++    .apply = rcio_pwm_apply,
+     .request = rcio_pwm_request,
+     .free = rcio_pwm_free,
+-    .owner = THIS_MODULE,
+ };
+ 
+-static inline struct rcio_pwm *to_rcio_pwm(struct pwm_chip *chip)
+-{
+-    return container_of(chip, struct rcio_pwm, chip);
+-}
+-
+ static u16 values[RCIO_PWM_MAX_CHANNELS] = {0};
+ 
+ static u16 alt_frequency = 50;
+@@ -125,7 +117,7 @@
+         //gcc and clang support this
+     case SET_GRP1 ... SET_GRP4:
+         state->register_set_byte(state, PX4IO_PAGE_SETUP, PX4IO_P_SETUP_PWM_GROUP1_RATE + stage, new_frequencies[stage]);
+-        rcio_pwm_warn(pwm->chip.dev, "updated freq on grp %d to %d\n", stage, new_frequencies[stage]);
++        rcio_pwm_warn(pwm->state->adapter->dev, "updated freq on grp %d to %d\n", stage, new_frequencies[stage]);
+         frequencies[stage] = new_frequencies[stage];
+         break;
+ 
+@@ -294,41 +286,50 @@
+ 
+     ret =  rcio_hardware_init(state);
+ 
+-    rcio_pwm_warn(pwm->chip.dev, "PWM probe success\n");
++    rcio_pwm_warn(pwm->state->adapter->dev, "PWM probe success\n");
+     
+     return ret;
+ }
+ 
+ int rcio_pwm_remove(struct rcio_state *state)
+ {
+-    int ret;
+-
+-    ret = pwmchip_remove(&pwm->chip);
+-
+-    if (ret < 0)
+-        return ret;
++    if (!pwm)
++        return 0;
+ 
++    pwmchip_remove(pwm->chip);
++    pwmchip_put(pwm->chip);
+     kfree(pwm);
++    pwm = NULL;
+ 
+     return 0;
+ }
+ 
+ static int rcio_pwm_create_sysfs_handle(struct rcio_state *state)
+ {
++    int ret;
++
+     pwm = kzalloc(sizeof(struct rcio_pwm), GFP_KERNEL);
+ 
+     if (!pwm)
+         return -ENOMEM;
+ 
+-    pwm->chip.ops = &rcio_pwm_ops;
+-    pwm->chip.npwm = state->pwm_channels_count;
+-#if (LINUX_VERSION_CODE < KERNEL_VERSION(4,10,0))
+-    pwm->chip.can_sleep = false;
+-#endif
+-    pwm->chip.dev = state->adapter->dev;
+     pwm->state = state;
++    pwm->chip = pwmchip_alloc(state->adapter->dev, state->pwm_channels_count, 0);
++    if (IS_ERR(pwm->chip)) {
++        ret = PTR_ERR(pwm->chip);
++        kfree(pwm);
++        pwm = NULL;
++        return ret;
++    }
++    pwm->chip->ops = &rcio_pwm_ops;
+ 
+-    return pwmchip_add(&pwm->chip);
++    ret = pwmchip_add(pwm->chip);
++    if (ret < 0) {
++        pwmchip_put(pwm->chip);
++        kfree(pwm);
++        pwm = NULL;
++    }
++    return ret;
+ }
+ 
+ static int rcio_pwm_enable(struct pwm_chip *chip, struct pwm_device *pwm)
+@@ -454,7 +455,7 @@
+ 
+     if ((pwm_ignore_writings_mask && is_pwm_ignored(channel->hwpwm) && (duty_ns != 0)) ||
+ 		((force_pwmzero_countdown > 0) && (channel->hwpwm < RCIO_PWM_MAX_ZEROED_CHANNELS))) {
+-        //rcio_pwm_err(pwm->chip.dev, "pin %d is ignored for writing %d", channel->hwpwm, duty_ns);
++        //rcio_pwm_err(pwm->state->adapter->dev, "pin %d is ignored for writing %d", channel->hwpwm, duty_ns);
+         values[channel->hwpwm] = 0;
+         return 0;
+     }
+@@ -472,7 +473,7 @@
+ 
+         if (rcio_pwm_should_change_freq_new_way(chip, channel, pwm_group_number, new_frequency)) {
+             new_frequencies[pwm_group_number] = new_frequency;
+-            rcio_pwm_warn(pwm->chip.dev, "requested update on %d to %d", pwm_group_number, new_frequency);
++            rcio_pwm_warn(pwm->state->adapter->dev, "requested update on %d to %d", pwm_group_number, new_frequency);
+             frequencies_update_required[pwm_group_number] = true;     
+         }
+         
+@@ -508,6 +509,33 @@
+     return 0;
+ }
+ 
++static int rcio_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm_dev,
++                          const struct pwm_state *state)
++{
++    int ret;
++
++    if (state->polarity != PWM_POLARITY_NORMAL)
++        return -EINVAL;
++
++    if (!state->enabled) {
++        if (pwm_dev->state.enabled)
++            rcio_pwm_disable(chip, pwm_dev);
++        return 0;
++    }
++
++    if (state->period == 0 || state->period > INT_MAX || state->duty_cycle > INT_MAX)
++        return -EINVAL;
++
++    ret = rcio_pwm_config(chip, pwm_dev, (int)state->duty_cycle, (int)state->period);
++    if (ret < 0)
++        return ret;
++
++    if (!pwm_dev->state.enabled)
++        ret = rcio_pwm_enable(chip, pwm_dev);
++
++    return ret;
++}
++
+ static int rcio_pwm_request(struct pwm_chip *chip, struct pwm_device *pwm_dev)
+ {
+     uint16_t pwm_exported, gpio_exported;
+diff -ruN rcio-dkms/src/rcio_spi.c rcio-port/src/rcio_spi.c
+--- rcio-dkms/src/rcio_spi.c	2026-12-01 09:19:31.188641146 +0000
++++ rcio-port/src/rcio_spi.c	2026-12-01 09:23:29.545871298 +0000
+@@ -1,6 +1,8 @@
+ #include <linux/delay.h>
+ #include <linux/module.h>
+ #include <linux/spi/spi.h>
++#include <linux/mod_devicetable.h>
++#include <linux/version.h>
+ 
+ #include "rcio.h"
+ #include "protocol.h"
+@@ -162,17 +164,21 @@
+     return 0;
+ }
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5,18,0)
++static void rcio_spi_remove(struct spi_device *spi)
++#else
+ static int rcio_spi_remove(struct spi_device *spi)
++#endif
+ {
+     int ret = rcio_remove(&st);
+ 
+-    if (ret < 0) {
++    if (ret < 0)
+         dev_err(&spi->dev, "rcio_remove=%d", ret);
+-        return ret;
+-    }
+ 
+     kfree(buffer);
++#if LINUX_VERSION_CODE < KERNEL_VERSION(5,18,0)
+     return ret;
++#endif
+ }
+ 
+ static const struct spi_device_id rcio_id[] = {
+@@ -181,10 +187,18 @@
+ };
+ MODULE_DEVICE_TABLE(spi, rcio_id);
+ 
++/* DT-instantiated SPI devices report an "of:" modalias on current kernels */
++static const struct of_device_id rcio_of_match[] = {
++	{ .compatible = "rcio" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, rcio_of_match);
++
+ static struct spi_driver rcio_driver = {
+ 	.driver = {
+ 		.name = "rcio",
+ 		.owner = THIS_MODULE,
++		.of_match_table = rcio_of_match,
+ 	},
+ 	.id_table = rcio_id,
+ 	.probe = rcio_spi_probe,
