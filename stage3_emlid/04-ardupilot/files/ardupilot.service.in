@@ -1,0 +1,14 @@
+[Unit]
+Description=ArduPilot @VEHICLE@ (Emlid Navio2)
+Documentation=https://ardupilot.org/dev/docs/building-setup-linux.html
+After=systemd-modules-load.service network-online.target
+Wants=network-online.target
+Conflicts=@CONFLICTS@
+
+[Service]
+EnvironmentFile=/etc/default/@BINARY@
+ExecStart=/bin/sh -c "exec /usr/bin/@BINARY@ ${ARDUPILOT_OPTS}"
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

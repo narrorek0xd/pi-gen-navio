@@ -1,13 +1,13 @@
 quilt
 parted
 realpath:coreutils
-qemu-arm-static:qemu-user-static
+qemu-aarch64:qemu-user-binfmt
 debootstrap
 zerofree
 zip
 mkdosfs:dosfstools
+mke2fs:e2fsprogs
 capsh:libcap2-bin
-bsdtar
 grep
 rsync
 xz:xz-utils
@@ -16,3 +16,7 @@ xxd
 file
 git
 lsmod:kmod
+bc
+gpg
+pigz
+arch-test

@@ -1,0 +1,11 @@
+# Options for /usr/bin/@BINARY@, used by @BINARY@.service.
+# Enable autostart with: sudo systemctl enable --now @BINARY@
+# (only one ArduPilot vehicle service can run at a time)
+#
+# --serialN <device> attaches ArduPilot's SERIALn port, e.g.
+#   --serial0 udp:<GCS IP>:14550   --serial0 tcp:0.0.0.0:5760
+#   --serial1 /dev/ttyAMA0 (Navio2 UART)   --serial2 /dev/ttyUSB0
+TELEM1="--serial0 udp:127.0.0.1:14550"
+#TELEM2="--serial1 /dev/ttyAMA0"
+
+ARDUPILOT_OPTS="$TELEM1 $TELEM2"

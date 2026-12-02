@@ -1,0 +1,3 @@
+# Installed into /opt/navio2/venv (system site-packages visible)
+navio2==1.0.0
+MAVProxy==1.8.75
